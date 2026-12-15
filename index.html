@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Map</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+:root{--bg:#000;--fg:#f2f2f4;--mute:#8b8b93;--line:#ffffff1c;--blue:#3d82ff;--r:24px;--gap:14px;--ease:cubic-bezier(.22,1,.36,1)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body,#map{height:100%;overflow:hidden}
+body{font:14px/1.45 system-ui,-apple-system,Roboto,sans-serif;color:var(--fg);background:var(--bg);-webkit-tap-highlight-color:transparent}
+.glass{background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(24px) saturate(1.4);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 12px 40px #0004;color:var(--fg);transition:background .6s,color .6s,border-color .6s}
+button,input,a{font:inherit;color:inherit;background:none;border:0;outline:none;border-radius:99px;text-decoration:none}
+button,a{cursor:pointer;transition:transform .25s var(--ease),background .25s}
+button:hover,a:hover{background:var(--line)}button:active,a:active{transform:scale(.94)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+small{color:var(--mute);display:block}
+#top{position:fixed;top:calc(var(--gap) + env(safe-area-inset-top));left:var(--gap);width:min(380px,calc(100% - 28px));z-index:3}
+#top{pointer-events:none}#q,#results{pointer-events:auto}
+#q{width:100%;height:52px;padding:0 22px;border-radius:var(--r)}
+#results{margin-top:8px;padding:6px;max-height:60vh;overflow:auto}
+#results button{display:block;width:100%;text-align:left;padding:9px 16px;border-radius:18px}
+#results,#card{opacity:0;visibility:hidden;transform:translateY(-10px);transition:opacity .35s,transform .45s var(--ease),visibility .45s,background .6s,color .6s}
+#results.open,#card.open{opacity:1;visibility:visible;transform:none}
+#card{position:fixed;left:var(--gap);top:calc(80px + env(safe-area-inset-top));width:min(380px,calc(100% - 28px));max-height:calc(100% - 110px);overflow:auto;z-index:2;scrollbar-width:none}
+.body{padding:18px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+h2{font-size:21px;line-height:1.25}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.row button,.row a{padding:8px 15px;border:1px solid var(--line)}
+.row button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+#photos{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:16px;scrollbar-width:none}
+#photos img{height:170px;width:100%;flex:0 0 82%;object-fit:cover;border-radius:16px;scroll-snap-align:start;background:var(--line);animation:fade .5s var(--ease)}
+#photos img:only-child{flex-basis:100%}
+#facts{display:grid;gap:8px;overflow-wrap:anywhere}
+#side{position:fixed;right:var(--gap);top:50%;translate:0 -50%;display:grid;gap:2px;padding:4px;z-index:1}
+#side button{width:40px;height:40px;display:grid;place-items:center;font-weight:600}
+#time{position:fixed;right:var(--gap);bottom:calc(38px + env(safe-area-inset-bottom));width:min(380px,calc(100% - 28px));padding:14px 18px;display:grid;gap:8px;z-index:1}
+#time header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#clock{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+#date{padding:5px 12px;border:1px solid var(--line);color-scheme:light dark}
+#live{padding:6px 12px}#live.on{color:var(--blue)}
+input[type=range]{width:100%;appearance:none;height:6px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:20px;height:20px;border-radius:50%;background:var(--blue)}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:50%;background:var(--blue)}
+#toast{position:fixed;left:50%;bottom:20px;translate:-50% 0;padding:10px 18px;z-index:4;opacity:0;pointer-events:none;transition:opacity .3s}
+#toast.open{opacity:1}
+.maplibregl-ctrl-attrib{border-radius:99px!important;background:var(--bg)!important;color:var(--mute)}
+.maplibregl-ctrl-attrib a{color:inherit}
+.pin{width:22px;height:22px}
+.pin i{display:block;width:100%;height:100%;border-radius:50%;background:var(--blue);border:4px solid #fff;box-shadow:0 2px 12px #0008;animation:drop .6s cubic-bezier(.2,1.8,.4,1)}
+.me i{animation:pulse 2s infinite}
+@keyframes drop{from{transform:translateY(-40px) scale(.3);opacity:0}}
+@keyframes fade{from{opacity:0}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #3d82ffaa}100%{box-shadow:0 0 0 22px #3d82ff00}}
+dialog{margin:auto;width:min(400px,calc(100% - 28px));max-height:85%;padding:20px;overflow:auto}
+dialog[open]{display:grid;gap:14px;animation:rise .45s var(--ease)}
+dialog::backdrop{background:#0006;backdrop-filter:blur(14px)}
+body>:not(dialog,script){transition:filter .35s}
+body:has(dialog[open])>:not(dialog,script){filter:blur(12px)}
+dialog label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:34px}
+dialog select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:6px 12px}
+dialog input[type=checkbox]{appearance:none;width:44px;height:26px;border-radius:99px;background:var(--line);position:relative;cursor:pointer;flex:none}
+input[type=checkbox]::after{content:"";position:absolute;width:20px;height:20px;top:3px;left:3px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0006;transition:translate .3s var(--ease)}
+input[type=checkbox]:checked{background:var(--blue)!important}input:checked::after{translate:18px 0}
+.still *{animation:none!important;transition:none!important}
+#nav,#navbar{position:fixed;left:50%;translate:-50% 0;width:min(440px,calc(100% - 28px));z-index:3;padding:14px 18px;display:none;align-items:center;gap:14px}
+#nav{top:calc(14px + env(safe-area-inset-top))}#navbar{bottom:calc(34px + env(safe-area-inset-bottom));justify-content:space-between}
+body.nav #nav,body.nav #navbar{display:flex}body.nav :is(#top,#card,#side,#time){display:none}
+#arrow{width:44px;height:44px;flex:none;transition:rotate .3s}#dist{font-size:26px;font-weight:700}
+#navbar button{padding:8px 14px;border:1px solid var(--line)}
+ol{padding-left:20px;display:grid;gap:6px}
+dialog input[type=text]{width:100%;padding:10px 16px;border:1px solid var(--line)}
+body.nav #nav{display:grid;gap:12px}
+.turn{display:flex;align-items:center;gap:14px}#instr{font-size:17px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;border-top:1px solid var(--line);padding-top:10px}
+.stats b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+#navbar{justify-content:center}
+.row button.go,#info .go{display:block;width:100%;padding:13px;background:var(--blue);color:#fff;font-weight:700;font-size:16px}
+.pin.puck i{background:none;border:0;border-radius:0;box-shadow:none;animation:none;background:var(--blue);clip-path:polygon(50% 0,95% 100%,50% 76%,5% 100%)}
+.pin.puck{width:32px;height:36px;filter:drop-shadow(0 0 3px #fff) drop-shadow(0 3px 6px #0008)}
+#limit{width:54px;height:54px;border-radius:50%;border:6px solid #e0282e;background:#fff;color:#000;display:grid;place-items:center;font-weight:800;font-size:18px}
+#limit[hidden]{display:none}#navbar{align-items:center}
+@keyframes rise{from{opacity:0;transform:translateY(20px)}}
+@media(max-width:700px){
+ #card{left:0;top:auto;bottom:0;width:100%;max-height:55%;border-radius:var(--r) var(--r) 0 0;padding-bottom:env(safe-area-inset-bottom);transform:translateY(100%)}
+ #side{top:auto;bottom:190px;translate:0}
+ body.sheet #side,body.sheet #time{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="top">
+  <input id="q" class="glass" placeholder="Search places" autocomplete="off" aria-label="Search places">
+  <div id="results" class="glass"></div>
+</div>
+<div id="card" class="glass"><div class="body">
+  <div id="photos"></div>
+  <header><h2 id="name"></h2><small id="addr"></small><small id="photonote"></small></header>
+  <div class="row" id="modes">
+    <button data-m="car">Drive</button><button data-m="bike">Cycle</button><button data-m="foot">Walk</button><button id="close">Close</button>
+  </div>
+  <div id="info" aria-live="polite"></div>
+  <p id="about"></p>
+  <div id="facts"></div>
+  <div class="row" id="saves"></div><div class="row" id="links"></div>
+</div></div>
+<dialog id="settings" class="glass"><h2>Settings</h2><div id="opts"></div><div class="row"><button id="openpacks">Offline map packs</button></div><div class="row"><button id="redo">Redo setup</button><button id="done">Done</button></div></dialog>
+<dialog id="ask" class="glass"><small id="step"></small><h2 id="question"></h2><div class="row" id="answers"></div></dialog>
+<div id="nav" class="glass">
+  <div class="turn"><svg id="arrow" viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7"/></svg><div><div id="dist"></div><div id="instr" aria-live="assertive"></div><small id="then"></small></div></div>
+  <div class="stats"><div><b id="arrive"></b><small>Arrival</small></div><div><b id="eta"></b><small>Time left</small></div><div><b id="left"></b><small>Distance</small></div><div><b id="spd"></b><small id="unit">km/h</small></div></div>
+</div>
+<div id="navbar" class="glass"><div id="limit" title="Speed limit" hidden></div><div class="row"><button id="recenter">Recentre</button><button id="voice">Voice on</button><button id="end">End</button></div></div>
+<dialog id="packs" class="glass"><h2>Offline map packs</h2><small id="packcount"></small><div id="packlist"></div>
+  <input type="text" id="packq" placeholder="Search a country">
+  <div id="packres"></div>
+  <div class="row"><button id="packarea">Save the screen area</button><button id="packwipe">Delete all</button><button id="packcancel" hidden>Cancel download</button><button id="packclose">Close</button></div>
+  <small id="packstate"></small>
+</dialog>
+<dialog id="debug" class="glass"><h2>Debug</h2><small id="fakestate"></small>
+  <input type="text" id="fake" placeholder="Place name, or latitude, longitude">
+  <div class="row"><button id="setfake">Set fake location</button><button id="pickfake">Pick on map</button><button id="realloc">Use real location</button></div>
+  <label>Simulate movement<input type="checkbox" id="sim"></label>
+  <label>Simulation speed<select id="speed"><option value="1">1×</option><option value="5">5×</option><option value="20">20×</option></select></label>
+  <div class="row"><button id="dclose">Close</button></div>
+</dialog>
+<div id="toast" class="glass" role="status"></div>
+<div id="side" class="glass">
+  <button id="gear" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M18 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M10 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></svg></button>
+  <button id="zin" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="zout" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+  <button id="loc" title="My location"><svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0"/></svg></button>
+  <button id="tilt" title="3D view">3D</button>
+  <button id="north" title="Face north"><svg viewBox="0 0 24 24"><path d="M12 3l6 17-6-4-6 4z"/></svg></button>
+</div>
+<div id="time" class="glass">
+  <header><span id="clock"></span><input type="date" id="date" aria-label="Date"><button id="live" class="on">● Live</button></header>
+  <input type="range" id="slider" min="0" max="1439" aria-label="Time of day">
+  <small id="sun"></small>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const S={food:true,shops:true,sights:true,photos:true,roads:true,three:false,timebar:true,zoom:true,anim:true,h24:true,theme:'auto',units:'km',mode:'car',done:false};
+try{Object.assign(S,JSON.parse(localStorage.getItem('map-settings')))}catch{}
+S.places||=[];
+const save=()=>{try{localStorage.setItem('map-settings',JSON.stringify(S))}catch{}};
+const ms=n=>S.anim?n:0;
+let home=[-0.1276,51.5072], me=null, dest=null, marker=null, meMarker=null, live=true, custom=new Date(), lastT=-1, routeId=0, ready=false;
+
+/* [night, day] */
+const C={
+ bg:['#000000','#f7f7f5'], land:['#07070a','#eeeee9'], water:['#061426','#a9d3f5'],
+ park:['#07140d','#cbe8c2'], building:['#15151a','#dedcd5'], minor:['#1d1d23','#ffffff'],
+ major:['#34343d','#ffffff'], highway:['#565664','#ffd36e'], border:['#3a3a48','#a5a5ad'],
+ label:['#c9c9d2','#2b2b30'], casing:['#000000','#cbcac3']
+};
+const mix=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.substr(i,2),16)*(1-t)+parseInt(b.substr(i,2),16)*t).toString(16).padStart(2,'0')).join('');
+const col=(k,t)=>mix(C[k][0],C[k][1],t);
+
+const line=(id,filter,c,w,min=0)=>({id,type:'line',source:'omt','source-layer':'transportation',filter:['all',['==',['geometry-type'],'LineString'],filter],minzoom:min,
+  layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':C[c][0],'line-width':['interpolate',['exponential',1.5],['zoom'],5,w*.15,12,w,18,w*9,20,w*22]}});
+const cls=(...c)=>['match',['get','class'],c,true,false];
+const fill=(id,layer,c,extra={})=>({id,type:'fill',source:'omt','source-layer':layer,paint:{'fill-color':C[c][0]},...extra});
+const label=(id,layer,size,extra={})=>({id,type:'symbol',source:'omt','source-layer':layer,
+  layout:{'text-field':['coalesce',['get','name:latin'],['get','name']],'text-font':['Noto Sans Regular'],'text-size':size},
+  paint:{'text-color':C.label[0],'text-halo-color':C.land[0],'text-halo-width':1.4},...extra});
+
+const db=new Promise(ok=>{try{const r=indexedDB.open('map',1);r.onupgradeneeded=()=>r.result.createObjectStore('t');r.onsuccess=()=>ok(r.result);r.onerror=()=>ok(null)}catch{ok(null)}});
+const idb=async(mode,fn)=>{const d=await db;if(!d)return;return new Promise(ok=>{const q=fn(d.transaction('t',mode).objectStore('t'));q.onsuccess=()=>ok(q.result);q.onerror=()=>ok()})};
+const keyOf=u=>{const m=u.match(/\/(\d+)\/(\d+)\/(\d+)\.pbf$/);return m?'t/'+m.slice(1).join('/'):u};
+maplibregl.addProtocol('off',async(p,ctrl)=>{
+  const url=p.url.replace('off://','https://'); let data;
+  try{const r=await fetch(url,{signal:ctrl.signal});if(!r.ok)throw 0;data=await r.arrayBuffer()}
+  catch(e){
+    data=await idb('readonly',o=>o.get(keyOf(url)));
+    if(!data&&keyOf(url).startsWith('t/')) for(const p of await getPacks()){data=await idb('readonly',o=>o.get(p.id+'/'+keyOf(url)));if(data)break}
+    if(!data)throw e}
+  return {data:p.type==='json'?JSON.parse(new TextDecoder().decode(data)):data};
+});
+const map=new maplibregl.Map({antialias:true,pixelRatio:Math.max(devicePixelRatio,2),maxTileCacheSize:300,
+ transformRequest:u=>({url:u.startsWith('https://tiles.openfreemap.org')?u.replace('https://','off://'):u}),container:'map',center:home,zoom:13,attributionControl:{compact:true},style:{
+ version:8, glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+ sources:{omt:{type:'vector',url:'https://tiles.openfreemap.org/planet'},alt:{type:'geojson',data:{type:'FeatureCollection',features:[]}},route:{type:'geojson',data:{type:'FeatureCollection',features:[]}}},
+ layers:[
+  {id:'land',type:'background',paint:{'background-color':C.land[0]}},
+  fill('park','landcover','park',{filter:cls('wood','grass')}),
+  fill('park2','park','park'),
+  fill('water','water','water'),
+  {id:'river',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':C.water[0],'line-width':1.5}},
+  fill('building','building','building',{minzoom:13}),
+  {...line('c-minor',cls('minor','service'),'casing',2.5,14)},
+  line('c-major',cls('primary','secondary','tertiary'),'casing',3.7,12),
+  line('c-highway',cls('motorway','trunk'),'casing',4.3,12),
+  {id:'path',type:'line',source:'omt','source-layer':'transportation',minzoom:14,filter:cls('path','track'),layout:{'line-join':'round'},paint:{'line-color':C.minor[0],'line-width':1.5,'line-dasharray':[2,2]}},
+  line('minor',cls('minor','service'),'minor',2,12),
+  line('major',cls('primary','secondary','tertiary'),'major',3,7),
+  line('highway',cls('motorway','trunk'),'highway',3.5,4),
+  {id:'border',type:'line',source:'omt','source-layer':'boundary',filter:['<=',['get','admin_level'],4],paint:{'line-color':C.border[0],'line-width':1}},
+  {id:'alt',type:'line',source:'alt',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#8a8f9c','line-width':5,'line-opacity':.7}},
+  {id:'route',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#3d82ff','line-width':6}},
+  {id:'3d',type:'fill-extrusion',source:'omt','source-layer':'building',minzoom:14,layout:{visibility:'none'},
+   paint:{'fill-extrusion-color':C.building[0],'fill-extrusion-height':['coalesce',['get','render_height'],6],'fill-extrusion-opacity':.85}},
+  label('road','transportation_name',11,{minzoom:13,layout:{'symbol-placement':'line','text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':11}}),
+  {id:'dots',type:'circle',source:'omt','source-layer':'poi',minzoom:14,paint:{'circle-radius':5,'circle-stroke-width':2,'circle-stroke-color':'#fff',
+    'circle-color':['match',['get','class'],['restaurant','fast_food','cafe','bar','beer','ice_cream'],'#ff8a3d',['shop','grocery','clothing_store','bakery','alcohol_shop'],'#a879ff','#2fbf71']}},
+  label('poi','poi',11,{minzoom:15,layout:{'text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':11,'text-offset':[0,1.1],'text-anchor':'top'}}),
+  label('place','place',['match',['get','class'],'country',17,'city',16,'town',14,12])
+ ]}});
+
+/* Sun height above horizon, in degrees */
+function sunAlt(date,[lon,lat]){
+  const r=Math.PI/180, d=date/864e5+2440587.5-2451545;
+  const g=(357.529+.98560028*d)*r, L=(280.459+.98564736*d+1.915*Math.sin(g)+.02*Math.sin(2*g))*r;
+  const e=(23.439-36e-8*d)*r;
+  const ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L)), dec=Math.asin(Math.sin(e)*Math.sin(L));
+  const H=(18.697374558+24.06570982441908*d)*15*r+lon*r-ra;
+  return Math.asin(Math.sin(lat*r)*Math.sin(dec)+Math.cos(lat*r)*Math.cos(dec)*Math.cos(H))/r;
+}
+if(S.fake) home=me=S.fake;
+function theme(){
+  const now=live?new Date():custom, alt=sunAlt(now,home);
+  let t=Math.min(1,Math.max(0,(alt+6)/12)); t=t*t*(3-2*t); if(S.theme!=='auto') t=S.theme==='day'?1:0;
+  const jan=new Date(now.getFullYear(),0,1).getTimezoneOffset(), jul=new Date(now.getFullYear(),6,1).getTimezoneOffset();
+  const dst=jan!==jul && now.getTimezoneOffset()===Math.min(jan,jul);
+  $('clock').textContent=now.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:!S.h24});
+  const pad=n=>String(n).padStart(2,'0');
+  $('date').value=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
+  $('slider').value=now.getHours()*60+now.getMinutes();
+  $('sun').textContent=`${alt>6?'Day':alt<-6?'Night':'Twilight'}, sun at ${alt.toFixed(1)}°. ${dst?'Summer':'Standard'} time `;
+  if(!ready||Math.abs(t-lastT)<.004) return;
+  lastT=t;
+  const root=document.documentElement.style, day=t>.5;
+  root.setProperty('--bg',col('bg',t));
+  root.setProperty('--fg',day?'#111114':'#f2f2f4');
+  root.setProperty('--mute',day?'#55555e':'#8b8b93');
+  root.setProperty('--line',day?'#0000001a':'#ffffff1c');
+  const set=(id,p,v)=>map.setPaintProperty(id,p,v);
+  set('land','background-color',col('land',t));
+  for(const [id,k] of [['park','park'],['park2','park'],['water','water'],['building','building']]) set(id,'fill-color',col(k,t));
+  set('river','line-color',col('water',t));
+  set('3d','fill-extrusion-color',col('building',t));
+  for(const id of ['c-minor','c-major','c-highway']) set(id,'line-color',col('casing',t));
+  set('path','line-color',day?'#b9b8b0':'#2a2a32');
+  for(const id of ['minor','major','highway','border']) set(id,'line-color',col(id,t));
+  for(const id of ['road','poi','place']){
+    set(id,'text-color',day?C.label[1]:C.label[0]);
+    set(id,'text-halo-color',col('land',t));
+  }
+}
+map.on('load',()=>{ready=true;apply()});
+setInterval(theme,10000); theme();
+
+$('slider').oninput=e=>{const d=live?new Date():new Date(custom);d.setHours(0,+e.target.value,0,0);custom=d;live=false;$('live').className='';theme()};
+$('date').onchange=e=>{if(!e.target.value)return;const [y,m,d]=e.target.value.split('-').map(Number);const n=new Date(live?new Date():custom);n.setFullYear(y,m-1,d);custom=n;live=false;$('live').className='';theme()};
+$('live').onclick=()=>{live=true;$('live').className='on';theme()};
+
+/* Search */
+let timer, seq=0, found=[];
+$('q').oninput=()=>{
+  clearTimeout(timer); const q=$('q').value.trim(), id=++seq;
+  if(q.length<3) return showSaved();
+  timer=setTimeout(async()=>{
+    const box=$('results');
+    try{
+      const c=map.getCenter();
+      const res=await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lat=${c.lat}&lon=${c.lng}`);
+      if(!res.ok) throw 0;
+      const j=await res.json(); if(id!==seq) return;
+      found=j.features.map(f=>{const p=f.properties;return{pos:f.geometry.coordinates,
+        name:p.name||[p.street,p.housenumber].filter(Boolean).join(' '),
+        osm:{N:'node',W:'way',R:'relation'}[p.osm_type]+'/'+p.osm_id,
+        addr:[p.street&&p.name?p.street:'',p.city,p.country].filter(Boolean).join(', ')}});
+      box.textContent=found.length?'':'No places found. Try another name.';
+      found.forEach(p=>{const b=document.createElement('button'),s=document.createElement('small');b.textContent=p.name;s.textContent=p.addr;b.append(s);b.onclick=()=>select(p);box.append(b)});
+    }catch{box.textContent='Search failed. Check your connection.'}
+    box.classList.add('open');
+  },350);
+};
+$('q').onkeydown=e=>{if(e.key==='Enter'&&found[0])select(found[0])};
+
+const pin=(pos,cl='')=>{const el=document.createElement('div');el.className='pin '+cl;el.innerHTML='<i></i>';return new maplibregl.Marker({element:el}).setLngLat(pos).addTo(map)};
+let picking=false, startPos=null, startMarker=null;
+let current=null;
+let stops=[], stopMarks=[];
+const clearStops=()=>{stops=[];stopMarks.forEach(m=>m.remove());stopMarks=[]};
+function clearRoute(){map.getSource('alt')?.setData({type:'FeatureCollection',features:[]});current=null;picking=false;routeId++;map.getSource('route')?.setData({type:'FeatureCollection',features:[]});$('info').textContent='';document.querySelectorAll('[data-m]').forEach(b=>b.classList.remove('on'))}
+function select(p,fly=true){
+  dest=p; clearStops(); clearRoute(); saves(p); marker?.remove(); marker=pin(p.pos);
+  $('results').classList.remove('open'); $('name').textContent=p.name; $('addr').textContent=p.addr; $('card').classList.add('open');document.body.classList.add('sheet');$('card').scrollTop=0;
+  details(p);
+  if(fly) map.flyTo({center:p.pos,zoom:15,speed:1.3,curve:1.5,...(S.anim?{}:{duration:0})});
+}
+$('close').onclick=()=>{clearStops();clearRoute();startMarker?.remove();startPos=null;marker?.remove();$('card').classList.remove('open');document.body.classList.remove('sheet');placeId++};
+map.on('contextmenu',e=>{const {lng,lat}=e.lngLat;select({name:'Dropped pin',addr:`${lat.toFixed(5)}, ${lng.toFixed(5)}`,pos:[lng,lat]},false)});
+
+/* Place details */
+let placeId=0;
+const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return r.json()};
+const add=(box,tag,text,props={})=>{const e=Object.assign(document.createElement(tag),props);e.textContent=text;$(box).append(e);return e};
+async function details(p){
+  const id=++placeId;
+  for(const k of ['photos','about','facts','links','photonote']) $(k).textContent='';
+  $('about').textContent='Loading details…';
+  let tags={}, wiki=null, images=[];
+  if(p.osm) try{tags=(await get(`https://api.openstreetmap.org/api/0.6/${p.osm}.json`)).elements[0].tags||{};
+    if(p.check&&tags.name!==p.name) tags={}}catch{}
+  try{
+    let [lang,...rest]=(tags.wikipedia||'').split(':'), title=rest.join(':');
+    if(tags.wikidata){
+      const e=(await get(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${tags.wikidata}&props=sitelinks&format=json&origin=*`)).entities[tags.wikidata];
+      if(e.sitelinks?.enwiki){lang='en';title=e.sitelinks.enwiki.title}
+    }
+    if(title){
+      wiki=await get(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
+      if(wiki.thumbnail) images.push(wiki.thumbnail.source);
+    }
+  }catch{}
+  try{
+    const [lon,lat]=p.pos;
+    const j=await get(`https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch&ggscoord=${lat}|${lon}&ggsradius=200&ggslimit=10&ggsnamespace=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&origin=*`);
+    const near=Object.values(j.query?.pages||{}).map(x=>x.imageinfo[0]).filter(x=>x.mime==='image/jpeg').map(x=>x.thumburl);
+    if(near.length&&id===placeId) $('photonote').textContent='Photos include shots taken nearby (Wikimedia Commons).';
+    images.push(...near);
+    if(!S.photos) images.length=0;
+  }catch{}
+  if(id!==placeId) return;
+  images.slice(0,8).forEach(src=>add('photos','img','',{src,alt:p.name,loading:'lazy',onerror(){this.remove()}}));
+  $('about').textContent=wiki?.extract||'No description available for this place.';
+  if(!S.photos) $('photonote').textContent='';
+  else if(!images.length) $('photonote').textContent='No photos available.';
+  for(const [label,key] of [['Hours','opening_hours'],['Phone','phone'],['Cuisine','cuisine'],['Wheelchair access','wheelchair']]){
+    const v=tags[key]||tags['contact:'+key];
+    if(v){const d=add('facts','div',v.replaceAll('_',' '));const s=document.createElement('small');s.textContent=label;d.prepend(s)}
+  }
+  const link=(text,href)=>add('links','a',text,{href,target:'_blank',rel:'noopener'});
+  const site=tags.website||tags['contact:website'];
+  if(/^https?:/.test(site)) link('Website',site);
+  if(wiki?.content_urls) link('Wikipedia',wiki.content_urls.desktop.page);
+}
+
+/* Location */
+const locate=()=>new Promise((ok,no)=>{if(S.fake) return ok(S.fake);setTimeout(()=>no(),9000);navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{if(S.fake) return ok(S.fake);
+  me=home=[p.coords.longitude,p.coords.latitude];
+  meMarker?.remove(); meMarker=pin(me,'me'); lastT=-1; theme(); ok(me);
+},no,{enableHighAccuracy:true,timeout:8000}):no()});
+$('loc').onclick=()=>locate().then(c=>map.flyTo({center:c,zoom:15})).catch(()=>{$('toast').textContent='Location blocked. Allow it in your browser.';$('toast').classList.add('open');setTimeout(()=>$('toast').classList.remove('open'),3000)});
+
+/* Directions */
+async function fetchRoutes(mode,pts,alts){
+  const path=`/route/v1/driving/${pts.join(';')}?overview=full&geometries=geojson&steps=true${alts?'&alternatives=3':''}`;
+  const servers=[`https://routing.openstreetmap.de/routed-${mode}`];
+  if(mode==='car') servers.push('https://router.project-osrm.org');
+  for(const u of servers) try{const j=await(await fetch(u+path,{signal:AbortSignal.timeout(10000)})).json();if(j.routes?.length)return j.routes}catch{}
+}
+const took=s=>{const m=Math.round(s/60);return m<60?m+' min':Math.floor(m/60)+' h '+m%60+' min'};
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=async()=>{
+  clearRoute(); b.classList.add('on'); const id=routeId, mode=b.dataset.m;
+  $('info').textContent='Finding route…';
+  let from=me||startPos;
+  if(!from) try{from=await locate()}catch{}
+  if(id!==routeId) return;
+  const pick=(msg,done)=>{picking=true;$('info').textContent=msg;map.once('click',e=>{if(id!==routeId)return;done([e.lngLat.lng,e.lngLat.lat]);b.onclick()})};
+  if(!from) return pick('Location unavailable. Tap the map to set your start point.',p=>{startPos=p;startMarker?.remove();startMarker=pin(p,'me')});
+  const list=await fetchRoutes(mode,[from,...stops,dest.pos],!stops.length);
+  if(id!==routeId) return;
+  if(!list){$('info').textContent='Route failed. Check your connection or try another travel mode.';return}
+  const show=i=>{
+    const r=list[i], pts=r.geometry.coordinates; current={r,mode,stops:[...stops]};
+    map.getSource('alt').setData({type:'FeatureCollection',features:list.filter(x=>x!==r).map(x=>({type:'Feature',geometry:x.geometry}))});
+    map.getSource('route').setData({type:'Feature',geometry:r.geometry});
+    $('info').textContent=`${took(r.duration)}, ${far(r.distance)}, without live traffic`;
+    const row=document.createElement('div'); row.className='row'; $('info').append(row);
+    if(list.length>1) list.forEach((x,n)=>{const c=document.createElement('button');c.textContent=`Route ${n+1}: ${took(x.duration)}`;c.className=n===i?'on':'';c.onclick=()=>show(n);row.append(c)});
+    add('info','button',(S.fake||me?'':'Preview ')+{car:'Drive',bike:'Cycle',foot:'Walk'}[mode],{className:'go',onclick:startNav});
+    const more=document.createElement('div'); more.className='row'; $('info').append(more);
+    const btn=(text,onclick)=>more.append(Object.assign(document.createElement('button'),{textContent:text,onclick}));
+    btn('Add stop',()=>pick('Tap the map to add a stop.',p=>{stops.push(p);stopMarks.push(pin(p))}));
+    if(stops.length) btn('Clear stops',()=>{clearStops();b.onclick()});
+    if(!me&&startPos) btn('Change start',()=>{startPos=null;startMarker?.remove();b.onclick()});
+    const ol=document.createElement('ol'); $('info').append(ol);
+    for(const st of allSteps(r)){const li=document.createElement('li');li.textContent=`${instruction(st)} (${far(st.distance)})`;ol.append(li)}
+    const w=innerWidth>700;
+    map.fitBounds(pts.reduce((a,p)=>a.extend(p),new maplibregl.LngLatBounds(pts[0],pts[0])),{padding:{top:w?60:90,bottom:w?200:innerHeight*.55,left:w?430:40,right:70},duration:ms(1200)});
+  };
+  show(0);
+});
+
+$('zin').onclick=()=>map.zoomIn({duration:ms(400)});
+$('zout').onclick=()=>map.zoomOut({duration:ms(400)});
+$('north').onclick=()=>map.easeTo({bearing:0,duration:ms(700)});
+map.on('rotate',()=>$('north').style.rotate=-map.getBearing()+'deg');
+/* Settings */
+const toggles={food:'Restaurants and cafés',shops:'Shops',sights:'Sights and other places',photos:'Place photos',roads:'Road names',three:'3D buildings',timebar:'Time panel',zoom:'Zoom buttons',anim:'Animations',h24:'24-hour clock'};
+const selects={theme:['Theme',{auto:'Follow the sun',day:'Always light',night:'Always black'}],units:['Distance',{km:'Kilometres',mi:'Miles'}],mode:['Favourite travel',{car:'Drive',bike:'Cycle',foot:'Walk'}]};
+const FOOD=['restaurant','fast_food','cafe','bar','beer','ice_cream'], SHOPS=['shop','grocery','clothing_store','bakery','alcohol_shop'];
+
+function apply(){
+  save();
+  document.body.classList.toggle('still',!S.anim);
+  $('time').hidden=!S.timebar; $('time').style.display=S.timebar?'':'none';
+  $('zin').hidden=$('zout').hidden=!S.zoom;
+  $('zin').style.display=$('zout').style.display=S.zoom?'':'none';
+  $('tilt').style.color=S.three?'var(--blue)':'';
+  document.querySelectorAll('[data-m]').forEach(b=>b.style.order=b.dataset.m===S.mode?-1:0);
+  if(!S.timebar) live=true;
+  if(ready){
+    const show=(id,on)=>map.setLayoutProperty(id,'visibility',on?'visible':'none');
+    const cls=['match',['get','class'],[...FOOD,...SHOPS],true,false];
+    const parts=[];
+    if(S.food) parts.push(['match',['get','class'],FOOD,true,false]);
+    if(S.shops) parts.push(['match',['get','class'],SHOPS,true,false]);
+    if(S.sights) parts.push(['!',cls]);
+    const filter=['all',['has','name'],['<=',['get','rank'],30],['any',...parts]];
+    for(const id of ['dots','poi']){map.setFilter(id,filter);show(id,parts.length)}
+    show('road',S.roads); show('3d',S.three);
+    map.easeTo({pitch:S.three?60:0,duration:ms(900)});
+    lastT=-1;
+  }
+  theme();
+}
+for(const [k,text] of Object.entries(toggles)){
+  const l=add('opts','label',text), c=Object.assign(document.createElement('input'),{type:'checkbox',id:'s-'+k,onchange(){S[k]=this.checked;apply()}});
+  l.append(c);
+}
+for(const [k,[text,o]] of Object.entries(selects)){
+  const l=add('opts','label',text), c=Object.assign(document.createElement('select'),{id:'s-'+k,onchange(){S[k]=this.value;apply()}});
+  for(const [v,n] of Object.entries(o)) c.add(new Option(n,v));
+  l.append(c);
+}
+$('gear').onclick=()=>{for(const k in toggles)$('s-'+k).checked=S[k];for(const k in selects)$('s-'+k).value=S[k];$('settings').showModal()};
+$('done').onclick=()=>$('settings').close();
+$('tilt').onclick=()=>{S.three=!S.three;apply();if(S.three&&map.getZoom()<15.5)map.easeTo({zoom:15.5,pitch:60,duration:ms(1200)})};
+
+/* First launch */
+const yes=[['Yes',true],['No',false]];
+const questions=[
+  ['Would you like to see pop-ups of restaurants, shops and places?',yes,v=>S.food=S.shops=S.sights=v],
+  ['Should the colours follow the sun?',[['Follow the sun','auto'],['Always light','day'],['Always black','night']],v=>S.theme=v],
+  ['How do you usually travel?',[['Drive','car'],['Cycle','bike'],['Walk','foot']],v=>S.mode=v],
+  ['Kilometres or miles?',[['Kilometres','km'],['Miles','mi']],v=>S.units=v],
+  ['Show photos of places?',yes,v=>S.photos=v],
+  ['Show buildings in 3D?',yes,v=>S.three=v]
+];
+function ask(i=0){
+  if(i===questions.length){S.done=true;$('ask').close();return apply()}
+  const [text,options,set]=questions[i];
+  $('step').textContent=`${i+1} of ${questions.length}`; $('question').textContent=text; $('answers').textContent='';
+  options.forEach(([label,v])=>add('answers','button',label,{onclick(){set(v);ask(i+1)}}));
+  if(!$('ask').open) $('ask').showModal();
+}
+$('ask').oncancel=e=>e.preventDefault();
+$('redo').onclick=()=>{$('settings').close();ask()};
+for(const id of ['dots','poi']){
+  map.on('click',id,e=>{if(picking)return;const f=e.features[0],p=f.properties,type={1:'node',2:'way',3:'relation'}[f.id%10];
+    select({name:p.name,addr:(p.subclass||p.class).replaceAll('_',' '),pos:f.geometry.coordinates,osm:type&&`${type}/${Math.floor(f.id/10)}`,check:true},false)});
+  map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
+  map.on('mouseleave',id,()=>map.getCanvas().style.cursor='');
+}
+/* Navigation */
+let nav=null;
+const far=m=>S.units==='mi'?(m<160?Math.round(m*3.281/10)*10+' ft':(m/1609.344).toFixed(1)+' mi'):(m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1)+' km');
+const allSteps=r=>r.legs.flatMap((l,i)=>l.steps.map(st=>i<r.legs.length-1&&st.maneuver.type==='arrive'?{...st,stop:true}:st));
+function instruction({maneuver:v,name,stop}){
+  const on=name?` onto ${name}`:'', m=v.modifier||'straight';
+  if(v.type==='depart') return 'Set off'+(name?` on ${name}`:'');
+  if(v.type==='arrive') return stop?'Arrive at your stop':'Arrive at your destination';
+  if(/roundabout|rotary/.test(v.type)) return `At the roundabout, take ${v.exit?'exit '+v.exit:'your exit'}${on}`;
+  if(v.type==='off ramp') return 'Take the exit'+on;
+  if(v.type==='fork') return `Keep ${m.includes('left')?'left':'right'}${on}`;
+  if(v.type==='merge') return 'Merge'+on;
+  if(m==='uturn') return 'Make a U-turn'+on;
+  if(m==='straight') return 'Continue straight'+on;
+  return `Turn ${m}${on}`;
+}
+const xy=([lon,lat])=>[lon*111320*Math.cos(lat*Math.PI/180),lat*110540];
+const gap=(a,b)=>{const p=xy(a),q=xy(b);return Math.hypot(q[0]-p[0],q[1]-p[1])};
+const heading=(a,b)=>{const p=xy(a),q=xy(b);return Math.atan2(q[0]-p[0],q[1]-p[1])*180/Math.PI};
+function load(r,via){
+  let sum=0;
+  const pts=r.geometry.coordinates, cum=[0];
+  for(let i=1;i<pts.length;i++) cum[i]=cum[i-1]+gap(pts[i-1],pts[i]);
+  const total=cum.at(-1), k=total/(r.distance||1); let at=0;
+  nav.via=via.map((p,i)=>({p,at:(sum+=r.legs[i].distance)*k}));
+  const steps=allSteps(r).map(st=>{const o={st,at};at+=st.distance*k;return o});
+  Object.assign(nav,{r,pts,cum,total,steps,along:0,off:0,said:''});
+}
+function snap(p){
+  let best={d:Infinity,along:0,i:1};
+  const P=xy(p);
+  for(let i=1;i<nav.pts.length;i++){
+    const A=xy(nav.pts[i-1]),B=xy(nav.pts[i]),dx=B[0]-A[0],dy=B[1]-A[1];
+    const t=Math.max(0,Math.min(1,((P[0]-A[0])*dx+(P[1]-A[1])*dy)/(dx*dx+dy*dy||1)));
+    const d=Math.hypot(P[0]-A[0]-t*dx,P[1]-A[1]-t*dy);
+    if(d<best.d) best={d,i,along:nav.cum[i-1]+t*(nav.cum[i]-nav.cum[i-1])};
+  }
+  return best;
+}
+const say=t=>{if(S.voice!==false&&window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}};
+function update(pos,speed){
+  if(!nav) return;
+  const n=snap(pos); nav.along=n.along;
+  const remain=nav.total-n.along, next=nav.steps.find(x=>x.at>n.along+5)||nav.steps.at(-1), to=Math.max(0,next.at-n.along);
+  const text=instruction(next.st), m=next.st.maneuver.modifier||'straight';
+  $('dist').textContent=far(to); $('instr').textContent=text;
+  $('arrow').style.rotate=({'slight right':45,right:90,'sharp right':135,uturn:180,'sharp left':-135,left:-90,'slight left':-45}[m]||0)+'deg';
+  const after=nav.steps[nav.steps.indexOf(next)+1];
+  $('then').textContent=after?'Then: '+instruction(after.st):'';
+  const mi=S.units==='mi';
+  $('unit').textContent=mi?'mph':'km/h'; $('spd').textContent=Math.round((speed||0)*(mi?2.237:3.6));
+  const secs=nav.r.duration*remain/(nav.total||1);
+  $('eta').textContent=Math.max(1,Math.round(secs/60))+' min';
+  $('left').textContent=far(remain);
+  $('arrive').textContent=new Date(Date.now()+secs*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:!S.h24});
+  const key=text+next.at+(to<60?'now':to<300?'soon':'');
+  if(key!==nav.said){nav.said=key;say(to<60?text:`In ${far(to)}, ${text}`)}
+  const dir=heading(nav.pts[n.i-1],nav.pts[n.i]);
+  if(!nav.puck){meMarker?.remove();meMarker=pin(pos,'me puck');meMarker.setRotationAlignment('map');nav.puck=true}
+  meMarker.setLngLat(pos).setRotation(dir);
+  nav.pos=pos; nav.dir=dir; if(nav.follow) camera(nav.fake?100:900);
+  if(nav.mode==='car') limit(pos,next.st.name);
+  if(remain<25){$('dist').textContent='';$('instr').textContent='You have arrived';$('eta').textContent='0 min';$('then').textContent='';say('You have arrived');halt();return}
+  if(!nav.fake){nav.off=n.d>60?nav.off+1:0; if(nav.off>2) reroute(pos)}
+}
+const camera=d=>map.easeTo({center:nav.pos,bearing:nav.dir,pitch:60,zoom:17.5,padding:{top:220,bottom:60,left:0,right:0},duration:ms(d),easing:x=>x});
+map.on('dragstart',()=>{if(nav)nav.follow=false});
+$('recenter').onclick=()=>{if(nav){nav.follow=true;camera(600)}};
+async function reroute(pos){
+  const me_=nav; me_.off=-1e9; $('instr').textContent='Rerouting…';
+  try{
+    const via=me_.via.filter(v=>v.at>me_.along).map(v=>v.p);
+    const r=(await fetchRoutes(me_.mode,[pos,...via,dest.pos]))[0]; if(nav!==me_) return;
+    load(r,via); map.getSource('route').setData({type:'Feature',geometry:r.geometry});
+  }catch{me_.off=0}
+}
+function halt(){clearInterval(nav?.timer);if(nav?.watch!=null)navigator.geolocation.clearWatch(nav.watch)}
+function startNav(){
+  if(!current) return;
+  routeId++;
+  nav={follow:true,mode:current.mode,fake:!!(S.fake||S.sim||!me)};
+  $('limit').hidden=true;
+  load(current.r,current.stops);
+  map.getSource('route').setData({type:'Feature',geometry:current.r.geometry});
+  document.body.classList.add('nav');
+  navigator.wakeLock?.request('screen').then(l=>nav?nav.lock=l:l.release()).catch(()=>{});
+  if(nav.fake){
+    let d=0;
+    const tick=()=>{
+      let i=1; while(i<nav.pts.length-1&&nav.cum[i]<d) i++;
+      const a=nav.pts[i-1],b=nav.pts[i]||a,t=Math.min(1,(d-nav.cum[i-1])/((nav.cum[i]-nav.cum[i-1])||1));
+      const v={car:14,bike:4.5,foot:1.4}[nav.mode];
+      update([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],d<nav.total?v:0);
+      d=Math.min(nav.total,d+v*(S.speed||1)/10);
+    };
+    nav.timer=setInterval(tick,100); tick();
+  }else nav.watch=navigator.geolocation.watchPosition(p=>{if(!S.fake){me=[p.coords.longitude,p.coords.latitude];update(me,p.coords.speed)}},()=>{$('instr').textContent='Waiting for GPS…'},{enableHighAccuracy:true});
+  if(!nav.fake) update(me,0);
+}
+function endNav(){
+  if(!nav) return;
+  halt(); nav.lock?.release(); nav=null; window.speechSynthesis?.cancel();
+  document.body.classList.remove('nav');
+  if(S.fake){me=S.fake;meMarker?.remove();meMarker=pin(me,'me')}
+  $('close').click(); map.easeTo({pitch:S.three?60:0,bearing:0,padding:{top:0,bottom:0,left:0,right:0},duration:ms(700)});
+}
+$('end').onclick=endNav;
+$('voice').onclick=()=>{S.voice=S.voice===false;save();$('voice').textContent=S.voice?'Voice on':'Voice off';if(!S.voice)window.speechSynthesis?.cancel()};
+$('voice').textContent=S.voice===false?'Voice off':'Voice on';
+
+async function limit(pos,name){
+  const n=nav;
+  if(Date.now()-(n.limitAt||0)<8000||(n.limitPos&&gap(n.limitPos,pos)<80)) return;
+  n.limitAt=Date.now(); n.limitPos=pos;
+  try{
+    const q=`[out:json][timeout:5];way(around:20,${pos[1]},${pos[0]})[highway][maxspeed];out tags;`;
+    const ways=(await get('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q))).elements;
+    const v=(ways.find(w=>w.tags.name===name)||ways[0])?.tags.maxspeed, num=parseFloat(v);
+    $('limit').hidden=!num;
+    if(num) $('limit').textContent=Math.round(num*(/mph/.test(v)?(S.units==='mi'?1:1.609344):(S.units==='mi'?.621371:1)));
+  }catch{$('limit').hidden=true}
+}
+
+/* Saved places (hidden while the location is faked) */
+function saves(p){
+  $('saves').textContent='';
+  if(S.fake) return;
+  for(const [text,tag] of [['Save',''],['Set as home','Home'],['Set as work','Work']])
+    add('saves','button',text,{onclick(){
+      S.places=S.places.filter(x=>tag?x.tag!==tag:x.pos+''!==p.pos+''||x.tag);
+      S.places.push({...p,tag,check:false}); save(); this.textContent='Saved';
+    }});
+}
+function showSaved(){
+  const box=$('results'); box.textContent=''; box.classList.remove('open');
+  if(S.fake||!S.places.length||$('q').value) return;
+  for(const p of S.places){
+    add('results','button',p.tag?`${p.tag}: ${p.name}`:p.name,{onclick:()=>select(p)});
+    add('results','button','Remove',{onclick(){S.places=S.places.filter(x=>x!==p);save();showSaved()}}).style.cssText='color:var(--mute);font-size:12px;padding:2px 16px';
+  }
+  box.classList.add('open');
+}
+$('q').onfocus=showSaved;
+map.on('click',()=>$('results').classList.remove('open'));
+
+/* Offline packs: at most 7, enforced inside editPacks and buildPack */
+const MAX_PACKS=7, TILE_LIMIT=20000, KB_PER_TILE=22;
+let packList=null, building=false, cancelled=false;
+const getPacks=async()=>packList||(packList=(await idb('readonly',o=>o.get('packs')))||[]);
+const editPacks=fn=>new Promise(async(ok,no)=>{
+  const d=await db; if(!d) return no(new Error('storage'));
+  const t=d.transaction('t','readwrite'),o=t.objectStore('t'),g=o.get('packs');
+  g.onsuccess=()=>{try{const l=fn(g.result||[]);if(l.length>MAX_PACKS)throw new Error('full');o.put(l,'packs');t.oncomplete=()=>{packList=l;ok(l)}}catch(e){no(e);t.abort()}};
+  t.onabort=()=>no(new Error('full'));
+});
+const dropKeys=id=>idb('readwrite',o=>o.delete(IDBKeyRange.bound(id+'/',id+'/\uffff')));
+idb('readwrite',o=>o.delete(IDBKeyRange.bound('t/','t/\uffff'))); // remove untracked tiles from older versions
+const lat85=v=>Math.max(-85.05,Math.min(85.05,v));
+const tileRange=(b,z)=>{const n=2**z,X=l=>Math.floor((l+180)/360*n),Y=l=>Math.floor((1-Math.asinh(Math.tan(lat85(l)*Math.PI/180))/Math.PI)/2*n);return{x0:X(b.w),x1:X(b.e),y0:Y(b.n),y1:Y(b.s)}};
+function plan(b){
+  if(!(b.w<b.e&&b.s<b.n)) return null;
+  let cum=0,best=null;
+  for(let z=0;z<=14;z++){const r=tileRange(b,z);cum+=(r.x1-r.x0+1)*(r.y1-r.y0+1);if(cum>TILE_LIMIT)break;best={z,count:cum}}
+  return best&&best.z>=9?best:null;
+}
+async function buildPack(b,name,progress=()=>{}){
+  if(building) throw new Error('busy');
+  building=true; cancelled=false;
+  let id;
+  try{
+    if((await getPacks()).length>=MAX_PACKS) throw new Error('full');
+    const p=plan(b); if(!p) throw new Error('big');
+    id=Date.now().toString(36); navigator.storage?.persist?.();
+    const src='https://tiles.openfreemap.org/planet', tj=await(await fetch(src)).arrayBuffer();
+    const tpl=JSON.parse(new TextDecoder().decode(tj)).tiles[0], jobs=[];
+    for(let z=0;z<=p.z;z++){const r=tileRange(b,z),n=2**z;
+      for(let x=r.x0;x<=r.x1;x++) for(let y=r.y0;y<=r.y1;y++){const X=(x%n+n)%n;jobs.push({u:tpl.replace('{z}',z).replace('{x}',X).replace('{y}',y),k:`${id}/t/${z}/${X}/${y}`})}}
+    for(const range of ['0-255','256-511']){const u=`https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/${range}.pbf`;jobs.push({u,k:u})}
+    const total=jobs.length; let done=0,bad=0,bytes=0;
+    await Promise.all(Array.from({length:4},async()=>{
+      for(let j;!cancelled&&(j=jobs.pop());){
+        try{const r=await fetch(j.u);if(!r.ok)throw 0;const data=await r.arrayBuffer();bytes+=data.byteLength;await idb('readwrite',o=>o.put(data,j.k))}catch{bad++}
+        progress(++done,total);
+      }
+    }));
+    if(cancelled) throw new Error('cancelled');
+    if(bad>total*.02) throw new Error('failed');
+    await idb('readwrite',o=>o.put(tj,src));
+    await editPacks(l=>{if(l.length>=MAX_PACKS)throw new Error('full');return[...l,{id,name,z:p.z,count:total,mb:Math.max(1,Math.round(bytes/1048576))}]});
+    return id;
+  }catch(e){if(id)await dropKeys(id);throw e}
+  finally{building=false}
+}
+const MSG={full:`All ${MAX_PACKS} packs are used. Delete one first.`,big:'Too big for a pack. Zoom in on the part you need and save the screen area.',busy:'A download is already running.',cancelled:'Download cancelled.',failed:'Download failed. Check your connection.',storage:'Storage is unavailable.'};
+async function renderPacks(){
+  const l=await getPacks(), full=l.length>=MAX_PACKS;
+  $('packcount').textContent=`${l.length} of ${MAX_PACKS} packs used`;
+  $('packq').disabled=$('packarea').disabled=full;
+  $('packlist').textContent='';
+  for(const p of l){
+    const row=document.createElement('label'); row.textContent=`${p.name}, up to zoom ${p.z}, about ${p.mb} MB`;
+    row.append(Object.assign(document.createElement('button'),{textContent:'Delete',onclick:async()=>{await dropKeys(p.id);await editPacks(x=>x.filter(q=>q.id!==p.id));renderPacks()}}));
+    $('packlist').append(row);
+  }
+}
+async function offer(b,name){
+  $('packres').textContent=''; const p=plan(b);
+  if(!p){$('packstate').textContent=MSG.big;return}
+  $('packstate').textContent=`${name}: detail up to zoom ${p.z} (${p.z>=13?'streets':p.z>=11?'main roads and towns':'overview'}), about ${p.count.toLocaleString()} tiles, roughly ${Math.round(p.count*KB_PER_TILE/1024)} MB.`;
+  add('packres','button','Download',{className:'go',async onclick(){
+    $('packres').textContent=''; $('packcancel').hidden=false;
+    try{await buildPack(b,name,(d,t)=>$('packstate').textContent=`Downloading ${name}: ${d} of ${t}`);$('packstate').textContent=`${name} saved.`}
+    catch(e){$('packstate').textContent=MSG[e.message]||'Download failed.'}
+    $('packcancel').hidden=true; renderPacks();
+  }});
+}
+$('openpacks').onclick=()=>{$('settings').close();$('packstate').textContent='';$('packres').textContent='';renderPacks();$('packs').showModal()};
+$('packclose').onclick=()=>$('packs').close();
+$('packcancel').onclick=()=>cancelled=true;
+$('packarea').onclick=()=>{const b=map.getBounds();offer({w:b.getWest(),e:b.getEast(),s:b.getSouth(),n:b.getNorth()},$('packq').value.trim()||'Saved area')};
+$('packwipe').onclick=async()=>{for(const p of await getPacks())await dropKeys(p.id);await editPacks(()=>[]);renderPacks()};
+let packTimer;
+$('packq').oninput=()=>{
+  clearTimeout(packTimer); const q=$('packq').value.trim(); $('packres').textContent='';
+  if(q.length<2) return;
+  packTimer=setTimeout(async()=>{
+    try{
+      const j=await get(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&osm_tag=place:country&limit=5`);
+      for(const f of j.features){const e=f.properties.extent;if(!e)continue;
+        add('packres','button',f.properties.name,{onclick:()=>offer({w:e[0],n:e[1],e:e[2],s:e[3]},f.properties.name)})}
+      if(!$('packres').children.length) $('packres').textContent='No country found.';
+    }catch{$('packres').textContent='Search failed.'}
+  },350);
+};
+
+/* Debug menu: press ` or hold the clock */
+function setFake(pos){
+  endNav(); $('close').click(); clearRoute();
+  S.fake=pos; save(); $('results').classList.remove('open'); me=pos; if(pos) home=pos;
+  meMarker?.remove(); meMarker=pos?pin(pos,'me'):null;
+  if(pos) map.jumpTo({center:pos,zoom:14});
+  lastT=-1; theme(); showFake();
+}
+const showFake=()=>$('fakestate').textContent=S.fake?`Fake location on: ${S.fake[1].toFixed(4)}, ${S.fake[0].toFixed(4)}. Real GPS is not used.`:'Fake location off.';
+function debug(){if($('debug').open) return $('debug').close(); $('sim').checked=!!S.sim;$('speed').value=S.speed||1;showFake();$('debug').showModal()}
+addEventListener('keydown',e=>{if(e.code==='Backquote'||e.key==='`'){e.preventDefault();if(!$('ask').open&&!$('settings').open)debug()}});
+let hold; $('clock').onpointerdown=()=>hold=setTimeout(debug,900); $('clock').onpointerup=$('clock').onpointerleave=()=>clearTimeout(hold);
+$('setfake').onclick=async()=>{
+  const q=$('fake').value.trim(), m=q.match(/^(-?[\d.]+)\s*,\s*(-?[\d.]+)$/);
+  let pos=m&&Math.abs(m[1])<=90&&Math.abs(m[2])<=180?[+m[2],+m[1]]:null;
+  if(!m&&q) try{pos=(await get(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=1`)).features[0].geometry.coordinates}catch{}
+  if(pos) setFake(pos); else $('fakestate').textContent='Location not found.';
+};
+$('pickfake').onclick=()=>{$('debug').close();picking=true;map.once('click',e=>{picking=false;setFake([e.lngLat.lng,e.lngLat.lat])})};
+$('realloc').onclick=()=>{me=null;startPos=null;setFake(null)};
+$('sim').onchange=e=>{S.sim=e.target.checked;save()};
+$('speed').onchange=e=>{S.speed=+e.target.value;save()};
+$('dclose').onclick=()=>$('debug').close();
+if(S.fake) meMarker=pin(S.fake,'me');
+
+apply();
+if(!S.done) ask();
+</script>
+</body>
+</html>
